@@ -34,7 +34,8 @@ export default function GamePage({
 
   const { saveResult } = useProgressStore();
 
-  const [series, setSeries] = useState<Exercise[]>(() => generateSeries(mathMod, difficulty));
+  // null initial pour éviter la désynchronisation SSR/client (Math.random côté serveur ≠ client)
+  const [series, setSeries] = useState<Exercise[] | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [inputValue, setInputValue] = useState("");
   const [dotStates, setDotStates] = useState<DotState[]>(Array(10).fill("idle") as DotState[]);
@@ -43,9 +44,14 @@ export default function GamePage({
   const [phase, setPhase] = useState<Phase>("playing");
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const currentExercise = series[currentIdx];
+  useEffect(() => {
+    setSeries(generateSeries(mathMod, difficulty));
+  }, [mathMod, difficulty]);
+
+  const currentExercise = series?.[currentIdx];
 
   const advance = useCallback(() => {
+    if (!series) return;
     const nextIdx = currentIdx + 1;
     if (nextIdx >= series.length) {
       setPhase("finished");
@@ -55,7 +61,7 @@ export default function GamePage({
       setInputState("idle");
       setPhase("playing");
     }
-  }, [currentIdx, series.length]);
+  }, [currentIdx, series]);
 
   const handleValidate = useCallback(() => {
     if (phase !== "playing" || !currentExercise) return;
@@ -110,6 +116,8 @@ export default function GamePage({
     setPhase("playing");
   }
 
+  if (!series) return null;
+
   // Next difficulty href
   const nextDiffIdx = DIFFICULTIES.indexOf(difficulty) + 1;
   const nextDiff = DIFFICULTIES[nextDiffIdx];
@@ -142,7 +150,7 @@ export default function GamePage({
 
       <ProgressDots total={10} states={dotStates} current={currentIdx} />
 
-      <div className="flex-1 flex flex-col items-center justify-center gap-10 w-full max-w-md">
+      <div className="flex flex-col items-center gap-10 w-full max-w-md">
         {currentExercise && (
           <ExerciseDisplay exercise={currentExercise} revealAnswer={inputState === "wrong"} />
         )}
