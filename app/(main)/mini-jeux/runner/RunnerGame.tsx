@@ -4,61 +4,75 @@ import { useEffect, useRef } from "react";
 import { BackLink } from "@/components/ui/BackLink";
 import { PageTitle } from "@/components/ui/PageTitle";
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-const VW = 800;
-const VH = 320;
-const GROUND_Y = 280;
-const PLAYER_W = 30;
-const PLAYER_H = 40;
-const PLAYER_X = 80;
-const GRAVITY = 0.8;
-const JUMP_FORCE = -15;
-const INITIAL_SPEED = 4;
-const ACCELERATION = 0.001;
-const HIT_PADDING = 6;
-const LS_KEY = "runner_hiscore";
+const VW = 640;
+const VH = 480;
+const GROUND_Y = 420;
+const CEILING_Y = 24;
+const PLAYER_W = 28;
+const PLAYER_H = 36;
+const PLAYER_X = 90;
+const GRAVITY = 0.55;
+const THRUST = -0.95;
+const MAX_FALL = 12;
+const MAX_RISE = -10;
+const INITIAL_SPEED = 5;
+const ACCELERATION = 0.0014;
+const MAX_SPEED = 12;
+const HIT_PADDING = 4;
+const LS_KEY = "vol_hiscore";
+
+const COLOR = {
+  skyTop: "#e0f2fe",
+  skyBottom: "#7dd3fc",
+  sun: "#f59e0b",
+  sunGlow: "#fde68a",
+  mountains: "#94a3b8",
+  hills: "#6ee7b7",
+  ground: "#10b981",
+  groundDark: "#059669",
+  player: "#10b981",
+  playerDark: "#059669",
+  playerGameOver: "#ef4444",
+  obstacleTall: "#f59e0b",
+  obstacleTallDark: "#d97706",
+  obstacle: "#0369a1",
+  obstacleDark: "#075985",
+  coin: "#f59e0b",
+  coinInner: "#fde68a",
+  text: "#075985",
+  overlay: "rgba(255, 255, 255, 0.82)",
+  title: "#10b981",
+  gameOver: "#ef4444",
+} as const;
 
 type GameState = "IDLE" | "RUNNING" | "GAMEOVER";
 
-interface Obstacle {
-  x: number;
-  w: number;
-  h: number;
-}
+type Obstacle = { x: number; y: number; w: number; h: number };
+type Coin = { x: number; y: number; r: number; taken: boolean };
 
-interface Star {
-  x: number;
-  y: number;
-  r: number;
-}
-
-// ─── Game Class ───────────────────────────────────────────────────────────────
-class RunnerEngine {
+class VolEngine {
   private canvas: HTMLCanvasElement;
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: accessed via destructuring
   private ctx: CanvasRenderingContext2D;
   private dpr: number;
   private rafId = 0;
 
-  // State
   private state: GameState = "IDLE";
   private score = 0;
+  private coins = 0;
   private hiScore = 0;
   private speed = INITIAL_SPEED;
+  private thrusting = false;
 
-  // Player
   private playerY = GROUND_Y - PLAYER_H;
   private velocityY = 0;
-  private onGround = true;
 
-  // Obstacles
   private obstacles: Obstacle[] = [];
-  private nextObstacleIn = 400;
+  private pickups: Coin[] = [];
+  private nextSpawnIn = 280;
 
-  // Parallax
   private bgOffset = 0;
   private mgOffset = 0;
-  private stars: Star[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -68,101 +82,114 @@ class RunnerEngine {
     this.dpr = window.devicePixelRatio || 1;
     this.hiScore = Number(localStorage.getItem(LS_KEY) ?? 0);
     this.resize();
-    this.stars = Array.from({ length: 40 }, () => ({
-      x: Math.random() * VW,
-      y: Math.random() * (GROUND_Y - 80),
-      r: Math.random() * 1.5 + 0.5,
-    }));
     this.bindInput();
     this.loop();
   }
 
-  // ── Responsive / HiDPI ──────────────────────────────────────────────────────
   resize() {
-    const cssW = this.canvas.parentElement?.clientWidth ?? VW;
+    const parent = this.canvas.parentElement;
+    const cssW = parent?.clientWidth ?? VW;
+    const cssH = parent?.clientHeight ?? VH;
+    this.dpr = window.devicePixelRatio || 1;
     this.canvas.style.width = `${cssW}px`;
-    const cssH = Math.round(cssW * (VH / VW));
     this.canvas.style.height = `${cssH}px`;
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
   }
 
-  // ── Input ───────────────────────────────────────────────────────────────────
   private bindInput() {
-    const onKey = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === "Space" || e.code === "ArrowUp") {
         e.preventDefault();
-        this.handleJump();
+        this.setThrust(true);
       }
     };
-    const onTouch = (e: TouchEvent) => {
-      e.preventDefault();
-      this.handleJump();
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        this.setThrust(false);
+      }
     };
-    window.addEventListener("keydown", onKey);
-    this.canvas.addEventListener("touchstart", onTouch, { passive: false });
-    (this as unknown as Record<string, unknown>)._onKey = onKey;
-    (this as unknown as Record<string, unknown>)._onTouch = onTouch;
+    const onPointerDown = (e: PointerEvent) => {
+      e.preventDefault();
+      this.canvas.setPointerCapture(e.pointerId);
+      this.setThrust(true);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      e.preventDefault();
+      this.setThrust(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    this.canvas.addEventListener("pointerdown", onPointerDown);
+    this.canvas.addEventListener("pointerup", onPointerUp);
+    this.canvas.addEventListener("pointercancel", onPointerUp);
+    const r = this as unknown as Record<string, unknown>;
+    r._onKeyDown = onKeyDown;
+    r._onKeyUp = onKeyUp;
+    r._onPointerDown = onPointerDown;
+    r._onPointerUp = onPointerUp;
   }
 
-  private handleJump() {
-    if (this.state === "IDLE" || this.state === "GAMEOVER") {
+  private setThrust(on: boolean) {
+    if (on && (this.state === "IDLE" || this.state === "GAMEOVER")) {
       this.restart();
-      return;
     }
-    if (this.onGround) {
-      this.velocityY = JUMP_FORCE;
-      this.onGround = false;
-    }
+    this.thrusting = on && this.state === "RUNNING";
   }
 
-  // ── State ───────────────────────────────────────────────────────────────────
   private restart() {
     this.state = "RUNNING";
     this.score = 0;
+    this.coins = 0;
     this.speed = INITIAL_SPEED;
     this.playerY = GROUND_Y - PLAYER_H;
     this.velocityY = 0;
-    this.onGround = true;
     this.obstacles = [];
-    this.nextObstacleIn = 500;
+    this.pickups = [];
+    this.nextSpawnIn = 280;
     this.bgOffset = 0;
     this.mgOffset = 0;
+    this.thrusting = true;
   }
 
-  // ── Physics / Update ────────────────────────────────────────────────────────
+  private meters() {
+    return Math.floor(this.score / 8);
+  }
+
+  private totalScore() {
+    return this.meters() + this.coins * 5;
+  }
+
   private update() {
     if (this.state !== "RUNNING") return;
 
     this.score++;
-    this.speed = INITIAL_SPEED + this.score * ACCELERATION;
-
-    // Parallax offsets
+    this.speed = Math.min(MAX_SPEED, INITIAL_SPEED + this.score * ACCELERATION);
     this.bgOffset = (this.bgOffset + this.speed * 0.15) % VW;
     this.mgOffset = (this.mgOffset + this.speed * 0.4) % VW;
 
-    // Gravity
-    this.velocityY += GRAVITY;
+    this.velocityY += this.thrusting ? THRUST : GRAVITY;
+    this.velocityY = Math.max(MAX_RISE, Math.min(MAX_FALL, this.velocityY));
     this.playerY += this.velocityY;
 
-    // Ground clamp
     const groundLevel = GROUND_Y - PLAYER_H;
     if (this.playerY >= groundLevel) {
       this.playerY = groundLevel;
       this.velocityY = 0;
-      this.onGround = true;
+    }
+    if (this.playerY < CEILING_Y) {
+      this.playerY = CEILING_Y;
+      this.velocityY = 0;
     }
 
-    // Spawn obstacles
-    this.nextObstacleIn -= this.speed;
-    if (this.nextObstacleIn <= 0) {
-      const h = 30 + Math.random() * 25;
-      const w = 20 + Math.random() * 10;
-      this.obstacles.push({ x: VW + 10, w, h });
-      this.nextObstacleIn = 350 + Math.random() * 400;
+    this.nextSpawnIn -= this.speed;
+    if (this.nextSpawnIn <= 0) {
+      this.spawn();
+      const gap = Math.max(240, 420 - this.speed * 8) + Math.random() * 80;
+      this.nextSpawnIn = gap;
     }
 
-    // Move obstacles + collision
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obs = this.obstacles[i];
       if (!obs) continue;
@@ -171,83 +198,104 @@ class RunnerEngine {
         this.obstacles.splice(i, 1);
         continue;
       }
-      if (this.checkCollision(obs)) {
+      if (this.hits(obs)) {
         this.gameOver();
         return;
       }
     }
+
+    for (const coin of this.pickups) {
+      if (coin.taken) continue;
+      coin.x -= this.speed;
+      const cx = PLAYER_X + PLAYER_W / 2;
+      const cy = this.playerY + PLAYER_H / 2;
+      const dx = coin.x - cx;
+      const dy = coin.y - cy;
+      if (dx * dx + dy * dy < (coin.r + 14) ** 2) {
+        coin.taken = true;
+        this.coins++;
+      }
+    }
+    this.pickups = this.pickups.filter((c) => !c.taken && c.x + c.r > 0);
   }
 
-  // AABB with tolerance padding
-  private checkCollision(obs: Obstacle): boolean {
+  private spawn() {
+    const roll = Math.random();
+    const startX = VW + 20;
+    if (roll < 0.28) {
+      const h = 40 + Math.random() * 50;
+      this.obstacles.push({ x: startX, y: GROUND_Y - h, w: 28 + Math.random() * 18, h });
+    } else if (roll < 0.5) {
+      const h = 50 + Math.random() * 60;
+      this.obstacles.push({ x: startX, y: CEILING_Y, w: 26 + Math.random() * 16, h });
+    } else if (roll < 0.68) {
+      const h = 32 + Math.random() * 28;
+      const y = 120 + Math.random() * 160;
+      this.obstacles.push({ x: startX, y, w: 70 + Math.random() * 30, h });
+    } else {
+      this.spawnCoins(startX);
+    }
+  }
+
+  private spawnCoins(startX: number) {
+    const kind = Math.floor(Math.random() * 3);
+    const baseY = 120 + Math.random() * 180;
+    for (let i = 0; i < 7; i++) {
+      let y = baseY;
+      if (kind === 1) y = baseY + Math.sin(i * 0.9) * 50;
+      if (kind === 2) y = baseY - i * 12;
+      this.pickups.push({ x: startX + i * 34, y, r: 9, taken: false });
+    }
+  }
+
+  private hits(obs: Obstacle): boolean {
     const p = HIT_PADDING;
     const px1 = PLAYER_X + p;
     const px2 = PLAYER_X + PLAYER_W - p;
     const py1 = this.playerY + p;
     const py2 = this.playerY + PLAYER_H - p;
-    const ox1 = obs.x + p;
-    const ox2 = obs.x + obs.w - p;
-    const oy1 = GROUND_Y - obs.h + p;
-    const oy2 = GROUND_Y;
-    return px1 < ox2 && px2 > ox1 && py1 < oy2 && py2 > oy1;
+    return px1 < obs.x + obs.w && px2 > obs.x && py1 < obs.y + obs.h && py2 > obs.y;
   }
 
   private gameOver() {
     this.state = "GAMEOVER";
-    const meters = Math.floor(this.score / 10);
-    if (meters > this.hiScore) {
-      this.hiScore = meters;
+    this.thrusting = false;
+    const total = this.totalScore();
+    if (total > this.hiScore) {
+      this.hiScore = total;
       localStorage.setItem(LS_KEY, String(this.hiScore));
     }
   }
 
-  // ── Render ──────────────────────────────────────────────────────────────────
   private draw() {
     const { ctx } = this;
-    const scale = this.canvas.width / VW;
+    ctx.fillStyle = COLOR.skyTop;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const scale = Math.min(this.canvas.width / VW, this.canvas.height / VH);
+    const ox = (this.canvas.width - VW * scale) / 2;
+    const oy = (this.canvas.height - VH * scale) / 2;
     ctx.save();
+    ctx.translate(ox, oy);
     ctx.scale(scale, scale);
 
-    // 1. Background gradient
     const bg = ctx.createLinearGradient(0, 0, 0, VH);
-    bg.addColorStop(0, "#070314");
-    bg.addColorStop(0.6, "#0f0826");
-    bg.addColorStop(1, "#1a0f3c");
+    bg.addColorStop(0, COLOR.skyTop);
+    bg.addColorStop(1, COLOR.skyBottom);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, VW, VH);
 
-    // 2. Stars (quasi-static)
-    this.drawStars();
-
-    // 3. Mountains (slow parallax)
+    this.drawSun();
     this.drawMountains();
-
-    // 4. Hills (medium parallax)
     this.drawHills();
 
-    // 5. Ground line + fill
-    ctx.strokeStyle = "rgba(224, 64, 251, 0.4)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, GROUND_Y);
-    ctx.lineTo(VW, GROUND_Y);
-    ctx.stroke();
-
-    const groundGrad = ctx.createLinearGradient(0, GROUND_Y, 0, VH);
-    groundGrad.addColorStop(0, "rgba(224, 64, 251, 0.08)");
-    groundGrad.addColorStop(1, "rgba(224, 64, 251, 0)");
-    ctx.fillStyle = groundGrad;
+    ctx.fillStyle = COLOR.ground;
     ctx.fillRect(0, GROUND_Y, VW, VH - GROUND_Y);
+    ctx.fillStyle = COLOR.groundDark;
+    ctx.fillRect(0, GROUND_Y, VW, 6);
 
-    // 6. Obstacles
-    for (const obs of this.obstacles) {
-      this.drawObstacle(obs);
-    }
-
-    // 7. Player
+    for (const obs of this.obstacles) this.drawObstacle(obs);
+    for (const coin of this.pickups) this.drawCoin(coin);
     this.drawPlayer();
-
-    // 8. HUD + Overlays
     this.drawHUD();
     if (this.state === "IDLE") this.drawIdle();
     if (this.state === "GAMEOVER") this.drawGameOver();
@@ -255,26 +303,24 @@ class RunnerEngine {
     ctx.restore();
   }
 
-  // ── Parallax layers ─────────────────────────────────────────────────────────
-  private drawStars() {
+  private drawSun() {
     const { ctx } = this;
-    ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.65)";
-    for (const s of this.stars) {
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    ctx.fillStyle = COLOR.sunGlow;
+    ctx.beginPath();
+    ctx.arc(560, 70, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = COLOR.sun;
+    ctx.beginPath();
+    ctx.arc(560, 70, 28, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private drawMountains() {
     const { ctx } = this;
     ctx.save();
-    ctx.globalAlpha = 0.25;
-    ctx.fillStyle = "#3d1a6e";
-    // Tile two widths to cover wrap-around
-    const peaks = [0, 160, 320, 480, 640, 800, 960];
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = COLOR.mountains;
+    const peaks = [0, 160, 320, 480, 640, 800];
     for (const baseX of peaks) {
       const x = baseX - (this.bgOffset % 160);
       ctx.beginPath();
@@ -290,13 +336,12 @@ class RunnerEngine {
   private drawHills() {
     const { ctx } = this;
     ctx.save();
-    ctx.globalAlpha = 0.18;
-    ctx.fillStyle = "#5c2d91";
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = COLOR.hills;
     const period = 280;
     const offset = this.mgOffset % period;
     ctx.beginPath();
     ctx.moveTo(0, GROUND_Y);
-    // Draw enough arcs to cover the full width + one extra for smooth tiling
     for (let i = -1; i <= Math.ceil(VW / period) + 1; i++) {
       const cx = i * period - offset + period / 2;
       ctx.quadraticCurveTo(cx - period / 4, GROUND_Y - 55, cx, GROUND_Y);
@@ -309,150 +354,6 @@ class RunnerEngine {
     ctx.restore();
   }
 
-  // ── Player ──────────────────────────────────────────────────────────────────
-  private drawPlayer() {
-    const { ctx } = this;
-    const x = PLAYER_X;
-    const y = this.playerY;
-    const r = 6;
-
-    ctx.save();
-    ctx.shadowColor = "#e040fb";
-    ctx.shadowBlur = this.onGround ? 10 : 18;
-
-    ctx.fillStyle = this.state === "GAMEOVER" ? "#ff5370" : "#e040fb";
-    this.roundRect(ctx, x, y, PLAYER_W, PLAYER_H, r);
-    ctx.fill();
-
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.beginPath();
-    ctx.arc(x + PLAYER_W - 9, y + 10, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#0f0826";
-    ctx.beginPath();
-    ctx.arc(x + PLAYER_W - 8, y + 10, 2, 0, Math.PI * 2);
-    ctx.fill();
-
-    const legSwing = this.onGround ? Math.sin(this.score * 0.3) * 6 : 0;
-    ctx.fillStyle = "#c000d0";
-    this.roundRect(ctx, x + 4, y + PLAYER_H - 2, 8, 6, 2);
-    ctx.fill();
-    ctx.save();
-    ctx.translate(x + 4 + 4, y + PLAYER_H - 2);
-    ctx.rotate((legSwing * Math.PI) / 180);
-    ctx.fillStyle = "#c000d0";
-    this.roundRect(ctx, -4, 0, 8, 6, 2);
-    ctx.fill();
-    ctx.restore();
-
-    this.roundRect(ctx, x + PLAYER_W - 12, y + PLAYER_H - 2, 8, 6, 2);
-    ctx.fill();
-    ctx.save();
-    ctx.translate(x + PLAYER_W - 12 + 4, y + PLAYER_H - 2);
-    ctx.rotate((-legSwing * Math.PI) / 180);
-    ctx.fillStyle = "#c000d0";
-    this.roundRect(ctx, -4, 0, 8, 6, 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.restore();
-  }
-
-  private drawObstacle(obs: Obstacle) {
-    const { ctx } = this;
-    const x = obs.x;
-    const y = GROUND_Y - obs.h;
-
-    ctx.save();
-    ctx.shadowColor = obs.h > 45 ? "#ff5370" : "#7c4dff";
-    ctx.shadowBlur = 8;
-
-    const grad = ctx.createLinearGradient(x, y, x + obs.w, y + obs.h);
-    grad.addColorStop(0, obs.h > 45 ? "#ff5370" : "#7c4dff");
-    grad.addColorStop(1, obs.h > 45 ? "#b71c1c" : "#4527a0");
-    ctx.fillStyle = grad;
-    this.roundRect(ctx, x, y, obs.w, obs.h, 4);
-    ctx.fill();
-
-    ctx.fillStyle = "rgba(255,255,255,0.15)";
-    this.roundRect(ctx, x + 2, y + 2, obs.w - 4, 6, 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  private drawHUD() {
-    if (this.state === "IDLE") return;
-    const { ctx } = this;
-    const meters = Math.floor(this.score / 10);
-    ctx.font = "bold 14px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.textAlign = "right";
-    ctx.fillText(`${meters} m`, VW - 16, 24);
-    if (this.hiScore > 0) {
-      ctx.font = "11px system-ui, sans-serif";
-      ctx.fillStyle = "rgba(224, 64, 251, 0.8)";
-      ctx.fillText(`Best: ${this.hiScore} m`, VW - 16, 40);
-    }
-    ctx.textAlign = "left";
-  }
-
-  private drawIdle() {
-    const { ctx } = this;
-    ctx.save();
-    ctx.fillStyle = "rgba(15, 8, 38, 0.7)";
-    ctx.fillRect(0, 0, VW, VH);
-
-    ctx.font = "bold 28px system-ui, sans-serif";
-    ctx.fillStyle = "#e040fb";
-    ctx.textAlign = "center";
-    ctx.shadowColor = "#e040fb";
-    ctx.shadowBlur = 12;
-    ctx.fillText("ENDLESS RUNNER", VW / 2, VH / 2 - 20);
-
-    ctx.shadowBlur = 0;
-    ctx.font = "14px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.75)";
-    ctx.fillText("Espace / Flèche Haut / Toucher pour démarrer", VW / 2, VH / 2 + 12);
-
-    ctx.textAlign = "left";
-    ctx.restore();
-  }
-
-  private drawGameOver() {
-    const { ctx } = this;
-    const meters = Math.floor(this.score / 10);
-    ctx.save();
-
-    ctx.fillStyle = "rgba(15, 8, 38, 0.78)";
-    ctx.fillRect(0, 0, VW, VH);
-
-    ctx.font = "bold 26px system-ui, sans-serif";
-    ctx.fillStyle = "#ff5370";
-    ctx.textAlign = "center";
-    ctx.shadowColor = "#ff5370";
-    ctx.shadowBlur = 14;
-    ctx.fillText("GAME OVER", VW / 2, VH / 2 - 28);
-
-    ctx.shadowBlur = 0;
-    ctx.font = "14px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.fillText(`Score : ${meters} m`, VW / 2, VH / 2 + 2);
-
-    ctx.font = "12px system-ui, sans-serif";
-    ctx.fillStyle = "#e040fb";
-    ctx.fillText(`Meilleur : ${this.hiScore} m`, VW / 2, VH / 2 + 20);
-
-    ctx.font = "13px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.55)";
-    ctx.fillText("Espace / Toucher pour rejouer", VW / 2, VH / 2 + 44);
-
-    ctx.textAlign = "left";
-    ctx.restore();
-  }
-
-  // ── Helpers ─────────────────────────────────────────────────────────────────
   private roundRect(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -474,7 +375,117 @@ class RunnerEngine {
     ctx.closePath();
   }
 
-  // ── Loop ────────────────────────────────────────────────────────────────────
+  private drawObstacle(obs: Obstacle) {
+    const { ctx } = this;
+    const hanging = obs.y <= CEILING_Y + 2;
+    const tall = obs.h > 90;
+    ctx.save();
+    const top = hanging || tall ? COLOR.obstacleTall : COLOR.obstacle;
+    const bot = hanging || tall ? COLOR.obstacleTallDark : COLOR.obstacleDark;
+    const grad = ctx.createLinearGradient(obs.x, obs.y, obs.x, obs.y + obs.h);
+    grad.addColorStop(0, top);
+    grad.addColorStop(1, bot);
+    ctx.fillStyle = grad;
+    this.roundRect(ctx, obs.x, obs.y, obs.w, obs.h, 6);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawCoin(coin: Coin) {
+    if (coin.taken) return;
+    const { ctx } = this;
+    ctx.fillStyle = COLOR.coin;
+    ctx.beginPath();
+    ctx.arc(coin.x, coin.y, coin.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = COLOR.coinInner;
+    ctx.beginPath();
+    ctx.arc(coin.x - 1, coin.y - 1, coin.r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawPlayer() {
+    const { ctx } = this;
+    const x = PLAYER_X;
+    const y = this.playerY;
+    ctx.save();
+    if (this.thrusting && this.state === "RUNNING") {
+      ctx.fillStyle = COLOR.sun;
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y + PLAYER_H);
+      ctx.lineTo(x + PLAYER_W / 2, y + PLAYER_H + 16 + Math.random() * 6);
+      ctx.lineTo(x + PLAYER_W - 6, y + PLAYER_H);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = this.state === "GAMEOVER" ? COLOR.playerGameOver : COLOR.player;
+    this.roundRect(ctx, x, y, PLAYER_W, PLAYER_H, 8);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.beginPath();
+    ctx.arc(x + PLAYER_W - 9, y + 12, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = COLOR.text;
+    ctx.beginPath();
+    ctx.arc(x + PLAYER_W - 8, y + 12, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = COLOR.playerDark;
+    this.roundRect(ctx, x + 4, y + PLAYER_H - 4, 8, 6, 2);
+    ctx.fill();
+    this.roundRect(ctx, x + PLAYER_W - 12, y + PLAYER_H - 4, 8, 6, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawHUD() {
+    if (this.state === "IDLE") return;
+    const { ctx } = this;
+    ctx.font = "bold 16px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.text;
+    ctx.textAlign = "right";
+    ctx.fillText(`${this.totalScore()} pts`, VW - 16, 28);
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.groundDark;
+    ctx.fillText(`${this.coins} pièces`, VW - 16, 46);
+    if (this.hiScore > 0) {
+      ctx.fillText(`Meilleur : ${this.hiScore}`, VW - 16, 62);
+    }
+    ctx.textAlign = "left";
+  }
+
+  private drawIdle() {
+    const { ctx } = this;
+    ctx.fillStyle = COLOR.overlay;
+    ctx.fillRect(0, 0, VW, VH);
+    ctx.textAlign = "center";
+    ctx.font = "bold 32px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.title;
+    ctx.fillText("Vol", VW / 2, VH / 2 - 16);
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.text;
+    ctx.fillText("Appuie pour voler", VW / 2, VH / 2 + 16);
+    ctx.textAlign = "left";
+  }
+
+  private drawGameOver() {
+    const { ctx } = this;
+    ctx.fillStyle = COLOR.overlay;
+    ctx.fillRect(0, 0, VW, VH);
+    ctx.textAlign = "center";
+    ctx.font = "bold 28px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.gameOver;
+    ctx.fillText("Perdu !", VW / 2, VH / 2 - 28);
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.text;
+    ctx.fillText(`Score : ${this.totalScore()} pts`, VW / 2, VH / 2 + 4);
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.fillStyle = COLOR.groundDark;
+    ctx.fillText(`Meilleur : ${this.hiScore}`, VW / 2, VH / 2 + 24);
+    ctx.fillStyle = COLOR.text;
+    ctx.fillText("Appuie pour rejouer", VW / 2, VH / 2 + 48);
+    ctx.textAlign = "left";
+  }
+
   private loop = () => {
     this.update();
     this.draw();
@@ -484,46 +495,55 @@ class RunnerEngine {
   destroy() {
     cancelAnimationFrame(this.rafId);
     const r = this as unknown as Record<string, unknown>;
-    if (r._onKey) window.removeEventListener("keydown", r._onKey as EventListener);
-    if (r._onTouch) this.canvas.removeEventListener("touchstart", r._onTouch as EventListener);
+    if (r._onKeyDown) window.removeEventListener("keydown", r._onKeyDown as EventListener);
+    if (r._onKeyUp) window.removeEventListener("keyup", r._onKeyUp as EventListener);
+    if (r._onPointerDown) {
+      this.canvas.removeEventListener("pointerdown", r._onPointerDown as EventListener);
+    }
+    if (r._onPointerUp) {
+      this.canvas.removeEventListener("pointerup", r._onPointerUp as EventListener);
+      this.canvas.removeEventListener("pointercancel", r._onPointerUp as EventListener);
+    }
   }
 }
 
-// ─── React Component ──────────────────────────────────────────────────────────
+const SHELL =
+  "w-screen max-w-none relative left-1/2 -translate-x-1/2 flex flex-col px-4 py-4 gap-3 min-h-dvh";
+
 export function RunnerGame() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const game = new RunnerEngine(canvas);
+    const game = new VolEngine(canvas);
 
     const onResize = () => game.resize();
     window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    window.visualViewport?.addEventListener("resize", onResize);
 
     return () => {
       game.destroy();
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      window.visualViewport?.removeEventListener("resize", onResize);
     };
   }, []);
 
   return (
-    <div className="w-full max-w-3xl flex flex-col items-center gap-6">
-      <header className="text-center flex flex-col items-center gap-4">
+    <main className={SHELL}>
+      <div className="flex items-center gap-4 w-full">
         <BackLink href="/mini-jeux" />
-        <PageTitle>Endless Runner</PageTitle>
-      </header>
-
-      <div className="w-full rounded-2xl overflow-hidden shadow-[0_0_40px_rgba(224,64,251,0.3)]">
+        <PageTitle>Vol</PageTitle>
+      </div>
+      <div className="w-full min-h-[55dvh] h-[calc(100dvh-7rem)] rounded-xl overflow-hidden bg-white landscape:min-h-[75dvh]">
         <canvas
           ref={canvasRef}
+          className="w-full h-full"
           style={{ display: "block", touchAction: "none", cursor: "pointer" }}
         />
       </div>
-
-      <p className="text-xs text-white/40 font-body text-center">
-        Espace / Flèche Haut / Toucher pour sauter
-      </p>
-    </div>
+    </main>
   );
 }
