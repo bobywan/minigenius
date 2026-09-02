@@ -8,13 +8,21 @@ import { SeriesResultScreen } from "@/components/game/SeriesResultScreen";
 import { WordPrompt } from "@/components/game/WordPrompt";
 import { BackLink } from "@/components/ui/BackLink";
 import { Button } from "@/components/ui/Button";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { ProgressDots } from "@/components/ui/ProgressDots";
 import { playError, playSuccess } from "@/lib/audio/sounds";
 import { generateMixedQuizSeries, generateQuizSeries } from "@/lib/exercises/generators/english";
 import { useSeriesGame } from "@/lib/hooks/useSeriesGame";
 import { useProgressStore } from "@/lib/store/progressStore";
 import type { EnglishModule, EnglishTheme, MixedModule } from "@/lib/types";
-import { computeStars, ENGLISH_DIRECTIONS, ENGLISH_THEMES, SERIES_LENGTH } from "@/lib/types";
+import {
+  computeStars,
+  ENGLISH_DIRECTIONS,
+  ENGLISH_MODULE_LABELS,
+  ENGLISH_THEME_LABELS,
+  ENGLISH_THEMES,
+  SERIES_LENGTH,
+} from "@/lib/types";
 
 export default function EnglishQuizPage({
   params,
@@ -107,6 +115,7 @@ export default function EnglishQuizPage({
       <BackLink href={`/anglais/traduction/${englishTheme}`} />
 
       <header className="grid gap-4 w-full text-center">
+        <PageTitle>{`${ENGLISH_THEME_LABELS[englishTheme]} — ${ENGLISH_MODULE_LABELS[gameMode]}`}</PageTitle>
         <p className="font-bold font-display text-white">
           {currentIdx + 1} / {series.length}
         </p>
