@@ -297,3 +297,13 @@
 **Alternatives écartées :** Garder le sombre avec des retouches ; mode sombre (hors périmètre, les tokens le permettent plus tard).
 
 **Conséquences :** Icônes PWA (fond bleu) à régénérer. Toute nouvelle couleur passe par un token. Chaque slot doit avoir au moins 14 énoncés uniques. `vrai-faux` et les articles sont des QCM à 2 choix, comme les homophones binaires.
+
+---
+
+## [2026-12-12] Cursor abandonné, seul Claude Code
+
+**Contexte :** Cursor n'est plus utilisé et Claude Code ne lit pas `.cursor/`. La règle « l'agent ne lance pas checks/tests/build/dev » n'était visible que de Cursor.
+
+**Décision :** `.cursor/` supprimé (règles, hooks, MCP, skill). Les règles propres au projet sont rapatriées dans `AGENTS.md` (pas de commandes lancées par l'agent, Biome seul, en-têtes HTTP/CSP). Les règles génériques sont abandonnées. Les décisions précédentes sur context-mode, headroom, Serena et Ponytail-Cursor ne sont plus applicables.
+
+**Conséquences :** `scripts/sync-boilerplate.sh` ne synchronise plus `.cursor/`.
