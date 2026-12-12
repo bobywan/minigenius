@@ -18,24 +18,12 @@ Before proposing structural changes, read:
 - `.ai/project-context.md` — project objective, stack, constraints
 - `.ai/decisions.md` — past architecture decisions (don't re-open without reason)
 
-## MCP Servers
+## Règle impérative : l'agent ne lance rien
 
-Three MCP servers are configured in `.cursor/mcp.json`:
+L'agent n'exécute jamais `npm run check|lint|format|ci|typecheck|build|prepush|dev`, `tsc`, `next build`/`next dev`, les scripts `lib/exercises/generators/*.check.mjs`, ni curl/navigateur pour « vérifier » l'app. Après une implémentation, il liste les commandes à lancer (une ligne chacune) et l'utilisateur les joue. Écrire un `*.check.mjs` reste permis, l'exécuter non. Exception : demande explicite « lance le check » / « lance les tests ».
 
-- **context-mode** ([mksglu/context-mode](https://github.com/mksglu/context-mode)) — protects context window via sandbox tools. When available, use `ctx_*` tools instead of raw Read/Bash/WebFetch for data-heavy operations. See `.cursor/rules/context-mode.mdc` for routing rules.
-- **headroom** — compresses context payloads (60–95% token savings).
-- **serena** ([oraios/serena](https://github.com/oraios/serena)) — IDE-level symbolic tools. Use `find_symbol`, `find_referencing_symbols`, `rename_symbol`, `replace_symbol_body`, etc. for structural code operations instead of grep + manual replace.
+## Qualité et sécurité
 
-## Active Cursor Rules
-
-- `00-general.mdc` — analyze before acting, minimal intervention
-- `01-code-quality.mdc` — TypeScript strict, BiomeJS, no unnecessary comments
-- `02-architecture.mdc` — Server Components, App Router, folder structure
-- `03-git-workflow.mdc` — atomic commits, branch naming
-- `04-security.mdc` — secrets, input validation, HTTP headers
-- `05-documentation.mdc` — what and how to document
-- `06-docker.mdc` — Dockerfile and Compose conventions
-- `context-mode.mdc` — context window protection rules
-- `ponytail.mdc` — YAGNI ladder, minimal code generation
-- `07-no-agent-tests.mdc` — l'agent n'exécute pas checks / tests / build / dev
+- Lint et format : Biome seul (`biome.json`). Vérification complète à demander à l'utilisateur : `npm run check` puis `npm run prepush` (`biome ci . && tsc --noEmit && next build`).
+- `next.config.ts` pose déjà `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` (caméra, micro, géolocalisation, paiement coupés) et `Content-Security-Policy` (self + inline Next + workers `blob:`, pas de scripts tiers). Ne pas les supprimer ; tout contenu tiers demande d'adapter la CSP.
 <!-- END:ai-environment-rules -->
