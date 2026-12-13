@@ -11,8 +11,6 @@
     "start": "next start",
     "init-project": "bash scripts/init-project.sh",
     "typecheck": "tsc --noEmit",
-    "sync": "bash scripts/sync-boilerplate.sh",
-    "sync:check": "bash scripts/sync-boilerplate.sh --check",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check --write .",
