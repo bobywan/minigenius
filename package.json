@@ -16,6 +16,7 @@
     "check": "biome check --write .",
     "ci": "biome ci .",
     "release:plan": "node scripts/release.mjs",
+    "test:release": "node --test scripts/release.check.mjs",
     "prepush": "biome ci . && tsc --noEmit && next build",
     "audio:en": "node scripts/generate-en-audio.mjs"
   },
