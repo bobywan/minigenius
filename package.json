@@ -15,6 +15,7 @@
     "format": "biome format --write .",
     "check": "biome check --write .",
     "ci": "biome ci .",
+    "release:plan": "node scripts/release.mjs",
     "prepush": "biome ci . && tsc --noEmit && next build",
     "audio:en": "node scripts/generate-en-audio.mjs"
   },

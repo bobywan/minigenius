@@ -4,6 +4,9 @@ Toutes les modifications notables de ce projet sont documentées ici.
 
 Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
+> **Fichier figé.** Les versions sont désormais posées au merge sur `main` et leurs notes publiées dans les
+> [Releases GitHub](https://github.com/bobywan/minigenius/releases) (voir [CONTRIBUTING.md](CONTRIBUTING.md#commits-et-versions)).
+
 ---
 
 ## [Unreleased]
