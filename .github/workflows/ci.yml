@@ -65,10 +65,13 @@ jobs:
       cancel-in-progress: false
     steps:
       # Tip of main, not the pushed commit: two close merges run one after the other, and the second must see the first's tags.
+      # RELEASE_TOKEN (jeton avec la permission workflows) : sans lui, GitHub refuse de pousser des tags
+      # sur des commits qui touchent ci.yml. Repli sur le jeton par défaut si le secret n'existe pas.
       - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
       - uses: actions/setup-node@v7
         with:
@@ -76,7 +79,7 @@ jobs:
 
       - name: Tag and publish releases
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
