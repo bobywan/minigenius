@@ -44,6 +44,9 @@ jobs:
           node lib/exercises/generators/french.check.mjs
           node lib/exercises/generators/history.check.mjs
 
+      - name: Test release
+        run: npm run test:release
+
       - name: Build
         run: npm run build
 
